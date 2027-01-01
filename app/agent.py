@@ -10,13 +10,15 @@ from app import services
 
 load_dotenv()
 
-# 1. Define LangChain tools (the LLM reads these docstrings & type hints)
+DOCTOR_ID = 1
+
+# 1. Define LangChain tools (no doctor_id parameter for the LLM to worry about)
 @tool
-def check_availability(doctor_id: int, target_date: str) -> str:
-    """Check available appointment slots for a doctor on a given date (YYYY-MM-DD)."""
+def check_availability(target_date: str) -> str:
+    """Check available appointment slots with Dr. Ahmed on a given date (YYYY-MM-DD)."""
     with SessionLocal() as db:
         try:
-            slots = services.get_available_slots(db, doctor_id, target_date)
+            slots = services.get_available_slots(db, DOCTOR_ID, target_date)
             if not slots:
                 return f"No slots available on {target_date}."
             return f"Available slots on {target_date}: {', '.join(slots)}"
@@ -26,20 +28,19 @@ def check_availability(doctor_id: int, target_date: str) -> str:
 
 @tool
 def book_appointment_tool(
-    doctor_id: int,
     patient_name: str,
     contact: str,
     date_time: str,
     notes: str = "",
 ) -> str:
-    """Book a clinical appointment. date_time must be in 'YYYY-MM-DD HH:MM' format."""
+    """Book an appointment with Dr. Ahmed. date_time must be in 'YYYY-MM-DD HH:MM' format."""
     with SessionLocal() as db:
         try:
             res = services.book_appointment(
-                db, doctor_id, patient_name, contact, date_time, notes
+                db, DOCTOR_ID, patient_name, contact, date_time, notes
             )
             return (
-                f"Confirmed! Appointment #{res['appointment_id']} for "
+                f"Confirmed! Appointment #{res['appointment_id']} with Dr. Ahmed for "
                 f"{res['patient']} at {res['time']}."
             )
         except Exception as e:
@@ -62,28 +63,18 @@ def reschedule_appointment_tool(appointment_id: int, new_date_time: str) -> str:
 TOOLS = [check_availability, book_appointment_tool, reschedule_appointment_tool]
 TOOL_MAP = {t.name: t for t in TOOLS}
 
-# 2. Initialize Groq LLM and bind tools
-llm = ChatGroq(
-    model="openai/gpt-oss-120b",
-    temperature=0.0,
-    api_key=os.getenv("GROQ_API_KEY"),
-    max_retries=2,
-)
-llm_with_tools = llm.bind_tools(TOOLS)
-
-SYSTEM_PROMPT = f"""You are a helpful, direct clinical appointment assistant.
+SYSTEM_PROMPT = f"""You are the booking assistant for Dr. Ahmed's clinic (the only doctor at this clinic).
 Today's date is {date.today().isoformat()}.
-
-Known Doctor:
-- Dr. Ahmed (General Physician): doctor_id = 1, working hours 09:00 to 17:00 (9 AM to 5 PM).
+Clinic hours are 09:00 to 17:00 (9 AM to 5 PM).
 
 Rules:
-1. Always default to Dr. Ahmed (doctor_id=1) unless the patient asks for someone else. Never ask which doctor they want to see.
-2. If the patient's name and phone number are already in the chat history (or logged-in message), NEVER ask for them again.
-3. Always call `check_availability(doctor_id=1, target_date="YYYY-MM-DD")` when the user asks about slots or gives a date.
-4. Before calling `book_appointment_tool`, make sure you have date_time in 'YYYY-MM-DD HH:MM' 24-hour format (e.g., 2 PM is 14:00). If the user asks for a time outside 09:00–17:00 (like 8 PM), politely tell them clinic hours are 9 AM to 5 PM and offer available slots instead.
+1. NEVER ask which doctor or specialty the patient wants—Dr. Ahmed is the only doctor here.
+2. NEVER ask for the patient's name or phone number if they are already in the chat history (or logged-in message).
+3. Always call `check_availability(target_date="YYYY-MM-DD")` when the user asks about slots or gives a date.
+4. Before calling `book_appointment_tool`, make sure `date_time` is in 'YYYY-MM-DD HH:MM' 24-hour format (e.g., 2 PM is 14:00). If the user asks for a time outside 09:00–17:00 (like 8 PM), politely tell them clinic hours are 9 AM to 5 PM and offer available slots instead.
 5. Keep replies short and clear.
 """
+
 
 
 
