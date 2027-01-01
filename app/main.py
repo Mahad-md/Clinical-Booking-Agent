@@ -89,6 +89,9 @@ def chat_with_agent(payload: ChatRequest):
     SESSION_STORE[payload.session_id] = updated_history[-MAX_HISTORY_MESSAGES:]
     return ChatResponse(reply=reply, session_id=payload.session_id)
 
+SESSION_STORE: dict[str, list] = {}
+MAX_HISTORY_MESSAGES = 20
+
 
 # --- Doctor Portal Endpoints ---
 @app.get("/doctor/appointments")
