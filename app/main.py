@@ -1,10 +1,13 @@
 from contextlib import asynccontextmanager
 from datetime import datetime
+import os
 from typing import Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -15,6 +18,9 @@ from app.reminders import check_and_send_reminders
 from app import services
 
 scheduler = BackgroundScheduler()
+SESSION_STORE: dict[str, list] = {}
+MAX_HISTORY_MESSAGES = 20
+DOCTOR_PIN = os.getenv("DOCTOR_PIN", "doctor123")
 
 
 def seed_default_doctor():
@@ -47,7 +53,6 @@ async def lifespan(app: FastAPI):
 
     yield
     scheduler.shutdown()
-   
 
 
 app = FastAPI(title="Clinical Booking Agent API", lifespan=lifespan)
@@ -59,21 +64,64 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
 
 # --- Pydantic Schemas ---
+class PatientLoginRequest(BaseModel):
+    name: str
+    phone: str
+
+
+class DoctorLoginRequest(BaseModel):
+    pin: str
+
+
 class ChatRequest(BaseModel):
+    session_id: str
     message: str
+    patient_name: Optional[str] = None
+    patient_phone: Optional[str] = None
 
 
 class ChatResponse(BaseModel):
     reply: str
+    session_id: str
 
 
 class StatusUpdate(BaseModel):
     status: str  # booked, rescheduled, cancelled, completed
 
 
-# --- Patient Chat Endpoint ---
+# --- Web Pages ---
+@app.get("/")
+def serve_chat():
+    return FileResponse("static/chat.html")
+
+
+@app.get("/doctor")
+def serve_doctor_portal():
+    return FileResponse("static/doctor.html")
+
+
+# --- Login Endpoints ---
+@app.post("/patient/login")
+def patient_login(payload: PatientLoginRequest):
+    phone = payload.phone.strip()
+    name = payload.name.strip()
+    if not name or not phone:
+        raise HTTPException(status_code=400, detail="Name and phone number are required.")
+    return {"name": name, "phone": phone}
+
+
+@app.post("/doctor/login")
+def doctor_login(payload: DoctorLoginRequest):
+    if payload.pin != DOCTOR_PIN:
+        raise HTTPException(status_code=401, detail="Invalid Doctor PIN.")
+    return {"authenticated": True, "doctor_id": 1, "doctor_name": "Dr. Ahmed"}
+
+
+# --- Patient Chat Endpoints ---
 @app.post("/chat", response_model=ChatResponse)
 def chat_with_agent(payload: ChatRequest):
     history = SESSION_STORE.get(payload.session_id, [])
@@ -89,8 +137,13 @@ def chat_with_agent(payload: ChatRequest):
     SESSION_STORE[payload.session_id] = updated_history[-MAX_HISTORY_MESSAGES:]
     return ChatResponse(reply=reply, session_id=payload.session_id)
 
-SESSION_STORE: dict[str, list] = {}
-MAX_HISTORY_MESSAGES = 20
+
+@app.post("/chat/reset")
+def reset_chat(payload: dict):
+    session_id = payload.get("session_id")
+    if session_id and session_id in SESSION_STORE:
+        del SESSION_STORE[session_id]
+    return {"status": "reset"}
 
 
 # --- Doctor Portal Endpoints ---
@@ -146,71 +199,3 @@ def check_slots(doctor_id: int, date: str, db: Session = Depends(get_db)):
         return {"doctor_id": doctor_id, "date": date, "available_slots": slots}
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
-
-
-from fastapi.responses import FileResponse
-from fastapi.staticfiles import StaticFiles
-
-app.mount("/static", StaticFiles(directory="static"), name="static")
-
-@app.get("/")
-def serve_chat():
-    return FileResponse("static/chat.html")
-
-@app.get("/doctor")
-def serve_doctor_portal():
-    return FileResponse("static/doctor.html")
-
-import os
-from datetime import date
-
-DOCTOR_PIN = os.getenv("DOCTOR_PIN", "doctor123")
-
-
-class PatientLoginRequest(BaseModel):
-    name: str
-    phone: str
-
-
-class DoctorLoginRequest(BaseModel):
-    pin: str
-
-
-class ChatRequest(BaseModel):
-    session_id: str
-    message: str
-    patient_name: Optional[str] = None
-    patient_phone: Optional[str] = None
-
-
-@app.post("/patient/login")
-def patient_login(payload: PatientLoginRequest):
-    phone = payload.phone.strip()
-    name = payload.name.strip()
-    if not name or not phone:
-        raise HTTPException(status_code=400, detail="Name and phone number are required.")
-    return {"name": name, "phone": phone}
-
-
-@app.post("/doctor/login")
-def doctor_login(payload: DoctorLoginRequest):
-    if payload.pin != DOCTOR_PIN:
-        raise HTTPException(status_code=401, detail="Invalid Doctor PIN.")
-    return {"authenticated": True, "doctor_id": 1, "doctor_name": "Dr. Ahmed"}
-
-
-@app.post("/chat", response_model=ChatResponse)
-def chat_with_agent(payload: ChatRequest):
-    history = SESSION_STORE.get(payload.session_id, [])
-
-    # Automatically give the agent the logged-in patient's details
-    user_msg = payload.message
-    if not history and payload.patient_name and payload.patient_phone:
-        user_msg = (
-            f"[Patient logged in: Name={payload.patient_name}, "
-            f"Phone={payload.patient_phone}]\n{payload.message}"
-        )
-
-    reply, updated_history = run_booking_agent(user_msg, chat_history=history)
-    SESSION_STORE[payload.session_id] = updated_history[-MAX_HISTORY_MESSAGES:]
-    return ChatResponse(reply=reply, session_id=payload.session_id)
