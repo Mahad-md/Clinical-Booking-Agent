@@ -199,3 +199,15 @@ def check_slots(doctor_id: int, date: str, db: Session = Depends(get_db)):
         return {"doctor_id": doctor_id, "date": date, "available_slots": slots}
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+@app.get("/")
+def serve_chat():
+    return FileResponse(BASE_DIR / "public" / "chat.html")
+
+@app.get("/doctor")
+def serve_doctor_portal():
+    return FileResponse(BASE_DIR / "public" / "doctor.html")
