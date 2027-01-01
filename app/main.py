@@ -17,7 +17,7 @@ from app.models import Appointment, Base, Doctor
 from app.reminders import check_and_send_reminders
 from app import services
 
-scheduler = BackgroundScheduler()
+# scheduler = BackgroundScheduler()
 SESSION_STORE: dict[str, list] = {}
 MAX_HISTORY_MESSAGES = 20
 DOCTOR_PIN = os.getenv("DOCTOR_PIN", "doctor123")
@@ -43,8 +43,8 @@ async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
     seed_default_doctor()
 
-    scheduler.add_job(check_and_send_reminders, "interval", minutes=15)
-    scheduler.start()
+    # scheduler.add_job(check_and_send_reminders, "interval", minutes=15)
+    # scheduler.start()
 
     print("\n--- Clinical Booking Agent Ready ---")
     print("Patient Chat:  http://127.0.0.1:8000/")
@@ -52,7 +52,7 @@ async def lifespan(app: FastAPI):
     print("API Docs:      http://127.0.0.1:8000/docs\n")
 
     yield
-    scheduler.shutdown()
+    # scheduler.shutdown()
 
 
 app = FastAPI(title="Clinical Booking Agent API", lifespan=lifespan)
