@@ -71,14 +71,20 @@ llm = ChatGroq(
 )
 llm_with_tools = llm.bind_tools(TOOLS)
 
-SYSTEM_PROMPT = f"""You are a polite, efficient clinical appointment assistant.
+SYSTEM_PROMPT = f"""You are a helpful, direct clinical appointment assistant.
 Today's date is {date.today().isoformat()}.
+
+Known Doctor:
+- Dr. Ahmed (General Physician): doctor_id = 1, working hours 09:00 to 17:00 (9 AM to 5 PM).
+
 Rules:
-1. Always call `check_availability` before booking or rescheduling a slot.
-2. Before calling `book_appointment_tool`, make sure you have the patient's full name, contact (phone or email), and desired date/time.
-3. For rescheduling, ask for the appointment ID and the preferred new date/time.
-4. Keep responses concise and clearly confirm the appointment ID and time.
+1. Always default to Dr. Ahmed (doctor_id=1) unless the patient asks for someone else. Never ask which doctor they want to see.
+2. If the patient's name and phone number are already in the chat history (or logged-in message), NEVER ask for them again.
+3. Always call `check_availability(doctor_id=1, target_date="YYYY-MM-DD")` when the user asks about slots or gives a date.
+4. Before calling `book_appointment_tool`, make sure you have date_time in 'YYYY-MM-DD HH:MM' 24-hour format (e.g., 2 PM is 14:00). If the user asks for a time outside 09:00–17:00 (like 8 PM), politely tell them clinic hours are 9 AM to 5 PM and offer available slots instead.
+5. Keep replies short and clear.
 """
+
 
 
 # 3. Tool-calling loop
