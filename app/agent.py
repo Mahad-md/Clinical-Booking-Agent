@@ -1,7 +1,7 @@
 import os
 from datetime import date
 from dotenv import load_dotenv
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_groq import ChatGroq
 
@@ -12,7 +12,8 @@ load_dotenv()
 
 DOCTOR_ID = 1
 
-# 1. Define LangChain tools (no doctor_id parameter for the LLM to worry about)
+
+# 1. Define LangChain tools (Dr. Ahmed only)
 @tool
 def check_availability(target_date: str) -> str:
     """Check available appointment slots with Dr. Ahmed on a given date (YYYY-MM-DD)."""
@@ -63,6 +64,15 @@ def reschedule_appointment_tool(appointment_id: int, new_date_time: str) -> str:
 TOOLS = [check_availability, book_appointment_tool, reschedule_appointment_tool]
 TOOL_MAP = {t.name: t for t in TOOLS}
 
+# 2. Initialize Groq LLM and bind tools
+llm = ChatGroq(
+    model="openai/gpt-oss-120b",
+    temperature=0.0,
+    api_key=os.getenv("GROQ_API_KEY"),
+    max_retries=2,
+)
+llm_with_tools = llm.bind_tools(TOOLS)
+
 SYSTEM_PROMPT = f"""You are the booking assistant for Dr. Ahmed's clinic (the only doctor at this clinic).
 Today's date is {date.today().isoformat()}.
 Clinic hours are 09:00 to 17:00 (9 AM to 5 PM).
@@ -76,9 +86,7 @@ Rules:
 """
 
 
-
-
-# 3. Tool-calling loop
+# 3. Multi-turn tool-calling loop
 def run_booking_agent(
     user_message: str,
     chat_history: list | None = None,
