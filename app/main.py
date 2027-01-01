@@ -64,7 +64,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.mount("/static", StaticFiles(directory="static"), name="static")
+
 
 
 # --- Pydantic Schemas ---
@@ -96,12 +96,12 @@ class StatusUpdate(BaseModel):
 # --- Web Pages ---
 @app.get("/")
 def serve_chat():
-    return FileResponse("static/chat.html")
+    return FileResponse("public/chat.html")
 
 
 @app.get("/doctor")
 def serve_doctor_portal():
-    return FileResponse("static/doctor.html")
+    return FileResponse("public/doctor.html")
 
 
 # --- Login Endpoints ---
@@ -200,14 +200,3 @@ def check_slots(doctor_id: int, date: str, db: Session = Depends(get_db)):
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
-from pathlib import Path
-
-BASE_DIR = Path(__file__).resolve().parent.parent
-
-@app.get("/")
-def serve_chat():
-    return FileResponse(BASE_DIR / "public" / "chat.html")
-
-@app.get("/doctor")
-def serve_doctor_portal():
-    return FileResponse(BASE_DIR / "public" / "doctor.html")
