@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import datetime
 import os
+from pathlib import Path
 from typing import Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -22,6 +23,7 @@ SESSION_STORE: dict[str, list] = {}
 MAX_HISTORY_MESSAGES = 20
 DOCTOR_PIN = os.getenv("DOCTOR_PIN", "doctor123")
 
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 def seed_default_doctor():
     with SessionLocal() as db:
@@ -96,12 +98,11 @@ class StatusUpdate(BaseModel):
 # --- Web Pages ---
 @app.get("/")
 def serve_chat():
-    return FileResponse("public/chat.html")
-
+    return FileResponse(BASE_DIR / "public" / "chat.html")
 
 @app.get("/doctor")
 def serve_doctor_portal():
-    return FileResponse("public/doctor.html")
+    return FileResponse(BASE_DIR / "public" / "doctor.html")
 
 
 # --- Login Endpoints ---
