@@ -1,0 +1,112 @@
+import os
+from datetime import date
+from dotenv import load_dotenv
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import tool
+from langchain_groq import ChatGroq
+
+from app.database import SessionLocal
+from app import services
+
+load_dotenv()
+
+# 1. Define LangChain tools (the LLM reads these docstrings & type hints)
+@tool
+def check_availability(doctor_id: int, target_date: str) -> str:
+    """Check available appointment slots for a doctor on a given date (YYYY-MM-DD)."""
+    with SessionLocal() as db:
+        try:
+            slots = services.get_available_slots(db, doctor_id, target_date)
+            if not slots:
+                return f"No slots available on {target_date}."
+            return f"Available slots on {target_date}: {', '.join(slots)}"
+        except Exception as e:
+            return f"Error checking availability: {e}"
+
+
+@tool
+def book_appointment_tool(
+    doctor_id: int,
+    patient_name: str,
+    contact: str,
+    date_time: str,
+    notes: str = "",
+) -> str:
+    """Book a clinical appointment. date_time must be in 'YYYY-MM-DD HH:MM' format."""
+    with SessionLocal() as db:
+        try:
+            res = services.book_appointment(
+                db, doctor_id, patient_name, contact, date_time, notes
+            )
+            return (
+                f"Confirmed! Appointment #{res['appointment_id']} for "
+                f"{res['patient']} at {res['time']}."
+            )
+        except Exception as e:
+            return f"Booking failed: {e}"
+
+
+@tool
+def reschedule_appointment_tool(appointment_id: int, new_date_time: str) -> str:
+    """Reschedule an existing appointment by ID to a new 'YYYY-MM-DD HH:MM' time."""
+    with SessionLocal() as db:
+        try:
+            res = services.reschedule_appointment(db, appointment_id, new_date_time)
+            return (
+                f"Rescheduled! Appointment #{res['appointment_id']} is now at {res['new_time']}."
+            )
+        except Exception as e:
+            return f"Rescheduling failed: {e}"
+
+
+TOOLS = [check_availability, book_appointment_tool, reschedule_appointment_tool]
+TOOL_MAP = {t.name: t for t in TOOLS}
+
+# 2. Initialize Groq LLM and bind tools
+llm = ChatGroq(
+    model="openai/gpt-oss-120b",
+    temperature=0.0,
+    api_key=os.getenv("GROQ_API_KEY"),
+    max_retries=2,
+)
+llm_with_tools = llm.bind_tools(TOOLS)
+
+SYSTEM_PROMPT = f"""You are a polite, efficient clinical appointment assistant.
+Today's date is {date.today().isoformat()}.
+Rules:
+1. Always call `check_availability` before booking or rescheduling a slot.
+2. Before calling `book_appointment_tool`, make sure you have the patient's full name, contact (phone or email), and desired date/time.
+3. For rescheduling, ask for the appointment ID and the preferred new date/time.
+4. Keep responses concise and clearly confirm the appointment ID and time.
+"""
+
+
+# 3. Tool-calling loop
+def run_booking_agent(user_message: str, chat_history: list | None = None) -> str:
+    """Send a patient message to the agent and execute any requested tool calls."""
+    messages = [SystemMessage(content=SYSTEM_PROMPT)]
+    if chat_history:
+        messages.extend(chat_history)
+    messages.append(HumanMessage(content=user_message))
+
+    # Allow up to 5 tool-calling iterations to prevent infinite loops
+    for _ in range(5):
+        ai_msg = llm_with_tools.invoke(messages)
+        messages.append(ai_msg)
+
+        # If the model didn't request any tools, return its final reply
+        if not ai_msg.tool_calls:
+            return ai_msg.content
+
+        for tc in ai_msg.tool_calls:
+            tool_fn = TOOL_MAP.get(tc["name"])
+            if not tool_fn:
+                result = f"Unknown tool: {tc['name']}"
+            else:
+                result = tool_fn.invoke(tc["args"])
+
+            messages.append(
+                ToolMessage(content=str(result), tool_call_id=tc["id"])
+            )
+
+    return "Sorry, I hit a limit processing that request. Please try again."
