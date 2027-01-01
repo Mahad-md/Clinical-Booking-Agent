@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clinical Booking Assistant</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <style>
+    .login-card {
+      max-width: 420px;
+      margin: 80px auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 28px;
+    }
+    .login-card h2 { margin-bottom: 6px; color: var(--primary); }
+    .login-card p { color: var(--muted); font-size: 0.9rem; margin-bottom: 20px; }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
+    .field input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.95rem;
+    }
+    .error-msg { color: var(--danger); font-size: 0.85rem; margin-bottom: 12px; display: none; }
+    .hidden { display: none !important; }
+
+    /* Quick Action Buttons */
+    .quick-actions {
+      display: flex;
+      gap: 8px;
+      padding: 10px 14px 0 14px;
+      flex-wrap: wrap;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+    .chip-btn {
+      background: #f1f5f9;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .chip-btn:hover {
+      background: #e2e8f0;
+      color: var(--primary);
+    }
+
+    /* Multi-line textarea styling */
+    .chat-form {
+      border-top: none;
+      align-items: flex-end;
+    }
+    .chat-form textarea {
+      flex: 1;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-family: inherit;
+      resize: none;
+      min-height: 44px;
+      max-height: 120px;
+      outline: none;
+    }
+    .chat-form textarea:focus {
+      border-color: var(--primary);
+    }
+    .input-hint {
+      font-size: 0.75rem;
+      color: var(--muted);
+      padding: 0 14px 10px 14px;
+      background: var(--surface);
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <h1>Clinical Booking Assistant</h1>
+    <div style="display: flex; gap: 14px; align-items: center;">
+      <button id="reset-btn" class="btn-outline btn-sm hidden" type="button">New Chat</button>
+      <button id="logout-btn" class="btn-outline btn-sm hidden" type="button">Logout</button>
+      <a href="/doctor">Doctor Portal →</a>
+    </div>
+  </header>
+
+  <!-- Patient Login Screen -->
+  <section id="login-section" class="login-card">
+    <h2>Patient Login</h2>
+    <p>Enter your name and phone number to check availability and book an appointment.</p>
+    <div id="login-error" class="error-msg"></div>
+    <form id="login-form">
+      <div class="field">
+        <label for="patient-name">Full Name</label>
+        <input id="patient-name" type="text" placeholder="e.g., Ali Khan" required />
+      </div>
+      <div class="field">
+        <label for="patient-phone">Phone Number</label>
+        <input id="patient-phone" type="tel" placeholder="e.g., 0300-1234567" required />
+      </div>
+      <button type="submit" style="width: 100%;">Continue to Booking</button>
+    </form>
+  </section>
+
+  <!-- Patient Chat Screen -->
+  <main id="chat-section" class="chat-wrapper hidden">
+    <div id="messages" class="chat-messages">
+      <div class="msg bot" id="welcome-msg">Hi! How can I help you book or reschedule with Dr. Ahmed today?</div>
+    </div>
+
+    <!-- One-click helper buttons -->
+    <div class="quick-actions">
+      <button class="chip-btn" type="button" onclick="quickSend('What slots are available today?')">Today's Slots</button>
+      <button class="chip-btn" type="button" onclick="quickSend('What slots are available tomorrow?')">Tomorrow's Slots</button>
+      <button class="chip-btn" type="button" onclick="quickSend('I want to book an appointment.')">Book Appointment</button>
+      <button class="chip-btn" type="button" onclick="quickSend('I want to reschedule my existing appointment.')">Reschedule</button>
+    </div>
+
+    <form id="chat-form" class="chat-form">
+      <textarea
+        id="user-input"
+        rows="2"
+        placeholder="Type your message... (Enter for new line, Ctrl+Enter to send)"
+        required
+      ></textarea>
+      <button id="send-btn" type="submit">Send</button>
+    </form>
+    <div class="input-hint">Press <strong>Enter</strong> for a new line • Press <strong>Ctrl + Enter</strong> or click <strong>Send</strong> to submit</div>
+  </main>
+
+  <script>
+    const loginSection = document.getElementById("login-section");
+    const chatSection = document.getElementById("chat-section");
+    const loginForm = document.getElementById("login-form");
+    const loginError = document.getElementById("login-error");
+    const resetBtn = document.getElementById("reset-btn");
+    const logoutBtn = document.getElementById("logout-btn");
+
+    const messagesEl = document.getElementById("messages");
+    const welcomeMsg = document.getElementById("welcome-msg");
+    const chatForm = document.getElementById("chat-form");
+    const input = document.getElementById("user-input");
+    const sendBtn = document.getElementById("send-btn");
+
+    let patientName = sessionStorage.getItem("clinic_patient_name");
+    let patientPhone = sessionStorage.getItem("clinic_patient_phone");
+    let sessionId = sessionStorage.getItem("clinic_session_id");
+
+    function showChat() {
+      loginSection.classList.add("hidden");
+      chatSection.classList.remove("hidden");
+      resetBtn.classList.remove("hidden");
+      logoutBtn.classList.remove("hidden");
+      welcomeMsg.textContent =
+        `Hi ${patientName}! You're logged in with ${patientPhone}.\n\n` +
+        `Click a quick button below or tell me which date and time you'd like to book with Dr. Ahmed.`;
+    }
+
+    if (patientName && patientPhone) {
+      if (!sessionId) {
+        sessionId = "sess_" + Math.random().toString(36).substring(2, 12);
+        sessionStorage.setItem("clinic_session_id", sessionId);
+      }
+      showChat();
+    }
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      loginError.style.display = "none";
+
+      const name = document.getElementById("patient-name").value.trim();
+      const phone = document.getElementById("patient-phone").value.trim();
+
+      try {
+        const res = await fetch("/patient/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, phone }),
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.detail || "Login failed");
+        }
+        const data = await res.json();
+        patientName = data.name;
+        patientPhone = data.phone;
+        sessionId = "sess_" + Math.random().toString(36).substring(2, 12);
+
+        sessionStorage.setItem("clinic_patient_name", patientName);
+        sessionStorage.setItem("clinic_patient_phone", patientPhone);
+        sessionStorage.setItem("clinic_session_id", sessionId);
+        showChat();
+      } catch (err) {
+        loginError.textContent = err.message;
+        loginError.style.display = "block";
+      }
+    });
+
+    function addMessage(text, sender) {
+      const div = document.createElement("div");
+      div.className = `msg ${sender}`;
+      div.textContent = text;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+      return div;
+    }
+
+    async function sendMessage(text) {
+      if (!text) return;
+      addMessage(text, "user");
+      input.value = "";
+      sendBtn.disabled = true;
+
+      const loadingEl = addMessage("Checking...", "bot");
+
+      try {
+        const res = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            session_id: sessionId,
+            message: text,
+            patient_name: patientName,
+            patient_phone: patientPhone,
+          }),
+        });
+        if (!res.ok) throw new Error(`Server error (${res.status})`);
+        const data = await res.json();
+        loadingEl.textContent = data.reply;
+      } catch (err) {
+        loadingEl.textContent = `Sorry, something went wrong: ${err.message}`;
+      } finally {
+        sendBtn.disabled = false;
+        input.focus();
+      }
+    }
+
+    function quickSend(text) {
+      sendMessage(text);
+    }
+
+    // Enter = new line | Ctrl+Enter = send
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.ctrlKey) {
+        e.preventDefault();
+        chatForm.requestSubmit();
+      }
+    });
+
+    chatForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await sendMessage(input.value.trim());
+    });
+
+    resetBtn.addEventListener("click", async () => {
+      await fetch("/chat/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId }),
+      });
+      sessionId = "sess_" + Math.random().toString(36).substring(2, 12);
+      sessionStorage.setItem("clinic_session_id", sessionId);
+      messagesEl.innerHTML = `<div class="msg bot">Started a fresh chat! Click a button below or tell me how I can help.</div>`;
+    });
+
+    logoutBtn.addEventListener("click", () => {
+      sessionStorage.clear();
+      window.location.reload();
+    });
+  </script>
+</body>
+</html>

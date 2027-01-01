@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Doctor Booking Portal</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <style>
+    .login-card {
+      max-width: 380px;
+      margin: 80px auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 28px;
+    }
+    .login-card h2 { margin-bottom: 6px; color: var(--primary); }
+    .login-card p { color: var(--muted); font-size: 0.9rem; margin-bottom: 20px; }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
+    .field input {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.95rem;
+    }
+    .error-msg { color: var(--danger); font-size: 0.85rem; margin-bottom: 12px; display: none; }
+    .hidden { display: none !important; }
+    .summary-row {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 18px;
+      min-width: 140px;
+    }
+    .stat-card span { display: block; font-size: 0.78rem; color: var(--muted); text-transform: uppercase; }
+    .stat-card strong { font-size: 1.4rem; color: var(--text); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <h1>Doctor Portal — Dr. Ahmed</h1>
+    <div style="display: flex; gap: 14px; align-items: center;">
+      <button id="doc-logout-btn" class="btn-outline btn-sm hidden" type="button">Logout</button>
+      <a href="/">← Patient Chat</a>
+    </div>
+  </header>
+
+  <!-- Doctor Login Screen -->
+  <section id="doc-login-section" class="login-card">
+    <h2>Doctor Login</h2>
+    <p>Enter your portal PIN to view today's schedule. (Default: <code>doctor123</code>)</p>
+    <div id="doc-login-error" class="error-msg"></div>
+    <form id="doc-login-form">
+      <div class="field">
+        <label for="doc-pin">Access PIN</label>
+        <input id="doc-pin" type="password" placeholder="Enter PIN" required />
+      </div>
+      <button type="submit" style="width: 100%;">Sign In</button>
+    </form>
+  </section>
+
+  <!-- Doctor Schedule Dashboard -->
+  <main id="portal-section" class="portal-wrapper hidden">
+    <div class="summary-row">
+      <div class="stat-card"><span>Showing</span><strong id="stat-total">0</strong></div>
+      <div class="stat-card"><span>Booked</span><strong id="stat-booked">0</strong></div>
+      <div class="stat-card"><span>Completed</span><strong id="stat-completed">0</strong></div>
+    </div>
+
+    <div class="controls">
+      <label for="date-filter">Date:</label>
+      <input id="date-filter" type="date" />
+      <button id="today-btn" type="button">Today's Schedule</button>
+      <button id="clear-btn" class="btn-outline" type="button">Show All</button>
+      <button id="refresh-btn" class="btn-outline" type="button">Refresh</button>
+    </div>
+
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Patient</th>
+            <th>Phone / Contact</th>
+            <th>Time</th>
+            <th>Status</th>
+            <th>Reminder</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="appointments-body">
+          <tr><td colspan="7" class="empty-state">Loading appointments...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+
+  <script>
+    const loginSection = document.getElementById("doc-login-section");
+    const portalSection = document.getElementById("portal-section");
+    const loginForm = document.getElementById("doc-login-form");
+    const loginError = document.getElementById("doc-login-error");
+    const logoutBtn = document.getElementById("doc-logout-btn");
+
+    const tbody = document.getElementById("appointments-body");
+    const dateFilter = document.getElementById("date-filter");
+    const todayBtn = document.getElementById("today-btn");
+    const clearBtn = document.getElementById("clear-btn");
+    const refreshBtn = document.getElementById("refresh-btn");
+
+    const statTotal = document.getElementById("stat-total");
+    const statBooked = document.getElementById("stat-booked");
+    const statCompleted = document.getElementById("stat-completed");
+
+    function getTodayISO() {
+      const now = new Date();
+      return now.toISOString().split("T")[0];
+    }
+
+    function showPortal() {
+      loginSection.classList.add("hidden");
+      portalSection.classList.remove("hidden");
+      logoutBtn.classList.remove("hidden");
+      dateFilter.value = getTodayISO();
+      loadAppointments();
+    }
+
+    if (sessionStorage.getItem("doctor_authenticated") === "true") {
+      showPortal();
+    }
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      loginError.style.display = "none";
+      const pin = document.getElementById("doc-pin").value;
+
+      try {
+        const res = await fetch("/doctor/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pin }),
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          throw new Error(err.detail || "Invalid PIN");
+        }
+        sessionStorage.setItem("doctor_authenticated", "true");
+        showPortal();
+      } catch (err) {
+        loginError.textContent = err.message;
+        loginError.style.display = "block";
+      }
+    });
+
+    async function loadAppointments() {
+      const selectedDate = dateFilter.value;
+      const url = selectedDate
+        ? `/doctor/appointments?doctor_id=1&date=${encodeURIComponent(selectedDate)}`
+        : `/doctor/appointments?doctor_id=1`;
+
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const appointments = await res.json();
+
+        statTotal.textContent = appointments.length;
+        statBooked.textContent = appointments.filter((a) => a.status === "booked" || a.status === "rescheduled").length;
+        statCompleted.textContent = appointments.filter((a) => a.status === "completed").length;
+
+        if (appointments.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="7" class="empty-state">No appointments found for this view.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = appointments
+          .map(
+            (a) => `
+          <tr>
+            <td>#${a.id}</td>
+            <td>${escapeHtml(a.patient_name)}</td>
+            <td>${escapeHtml(a.contact)}</td>
+            <td>${escapeHtml(a.time)}</td>
+            <td><span class="badge ${a.status}">${a.status}</span></td>
+            <td>${a.reminder_sent ? "Sent" : "Pending"}</td>
+            <td>
+              <button class="btn-sm btn-success" onclick="updateStatus(${a.id}, 'completed')">Complete</button>
+              <button class="btn-sm btn-danger" onclick="updateStatus(${a.id}, 'cancelled')">Cancel</button>
+            </td>
+          </tr>
+        `
+          )
+          .join("");
+      } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="7" class="empty-state">Error loading appointments: ${err.message}</td></tr>`;
+      }
+    }
+
+    async function updateStatus(id, status) {
+      try {
+        const res = await fetch(`/doctor/appointments/${id}/status`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        await loadAppointments();
+      } catch (err) {
+        alert(`Failed to update status: ${err.message}`);
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    dateFilter.addEventListener("change", loadAppointments);
+    todayBtn.addEventListener("click", () => {
+      dateFilter.value = getTodayISO();
+      loadAppointments();
+    });
+    clearBtn.addEventListener("click", () => {
+      dateFilter.value = "";
+      loadAppointments();
+    });
+    refreshBtn.addEventListener("click", loadAppointments);
+
+    logoutBtn.addEventListener("click", () => {
+      sessionStorage.removeItem("doctor_authenticated");
+      window.location.reload();
+    });
+  </script>
+</body>
+</html>
