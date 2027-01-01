@@ -76,8 +76,18 @@ class StatusUpdate(BaseModel):
 # --- Patient Chat Endpoint ---
 @app.post("/chat", response_model=ChatResponse)
 def chat_with_agent(payload: ChatRequest):
-    reply = run_booking_agent(payload.message)
-    return ChatResponse(reply=reply)
+    history = SESSION_STORE.get(payload.session_id, [])
+
+    user_msg = payload.message
+    if not history and payload.patient_name and payload.patient_phone:
+        user_msg = (
+            f"[Patient logged in: Name={payload.patient_name}, "
+            f"Phone={payload.patient_phone}]\n{payload.message}"
+        )
+
+    reply, updated_history = run_booking_agent(user_msg, chat_history=history)
+    SESSION_STORE[payload.session_id] = updated_history[-MAX_HISTORY_MESSAGES:]
+    return ChatResponse(reply=reply, session_id=payload.session_id)
 
 
 # --- Doctor Portal Endpoints ---
