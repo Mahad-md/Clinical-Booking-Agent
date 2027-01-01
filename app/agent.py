@@ -88,21 +88,23 @@ Rules:
 
 
 # 3. Tool-calling loop
-def run_booking_agent(user_message: str, chat_history: list | None = None) -> str:
-    """Send a patient message to the agent and execute any requested tool calls."""
-    messages = [SystemMessage(content=SYSTEM_PROMPT)]
-    if chat_history:
-        messages.extend(chat_history)
-    messages.append(HumanMessage(content=user_message))
+def run_booking_agent(
+    user_message: str,
+    chat_history: list | None = None,
+) -> tuple[str, list]:
+    history = list(chat_history) if chat_history else []
+    messages = [SystemMessage(content=SYSTEM_PROMPT)] + history
+    new_user_msg = HumanMessage(content=user_message)
+    messages.append(new_user_msg)
+    history.append(new_user_msg)
 
-    # Allow up to 5 tool-calling iterations to prevent infinite loops
     for _ in range(5):
         ai_msg = llm_with_tools.invoke(messages)
         messages.append(ai_msg)
+        history.append(ai_msg)
 
-        # If the model didn't request any tools, return its final reply
         if not ai_msg.tool_calls:
-            return ai_msg.content
+            return ai_msg.content, history
 
         for tc in ai_msg.tool_calls:
             tool_fn = TOOL_MAP.get(tc["name"])
@@ -111,8 +113,10 @@ def run_booking_agent(user_message: str, chat_history: list | None = None) -> st
             else:
                 result = tool_fn.invoke(tc["args"])
 
-            messages.append(
-                ToolMessage(content=str(result), tool_call_id=tc["id"])
-            )
+            tool_msg = ToolMessage(content=str(result), tool_call_id=tc["id"])
+            messages.append(tool_msg)
+            history.append(tool_msg)
 
-    return "Sorry, I hit a limit processing that request. Please try again."
+    fallback = "Sorry, I hit a limit processing that request. Please try again."
+    history.append(AIMessage(content=fallback))
+    return fallback, history
